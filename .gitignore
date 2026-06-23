@@ -1,0 +1,46 @@
+# Binaries and build outputs
+/server
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+/bin/
+/build/
+/dist/
+
+# Go test and coverage artifacts
+coverage.out
+coverage.html
+*.coverprofile
+
+# Go workspace and local module overrides
+go.work
+go.work.sum
+
+# Runtime files
+*.log
+logs/
+tmp/
+temp/
+.tmp/
+
+# Environment and local configuration
+.env
+.env.*
+!.env.example
+config/*.local.yaml
+config/*.local.yml
+
+# IDE and editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
