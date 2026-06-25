@@ -21,8 +21,8 @@ const accessTokenTTL = 2 * time.Hour
 type UserService interface {
 	GetUserByID(id uint64) (*model.User, error)
 	LoginByPhone(phone, code string) (*model.LoginResponse, error)
-	GetUserInfoByToken(token string) (*model.UserInfo, error)
-	GetPermissionsByToken(token string) ([]model.UserPermission, error)
+	GetUserInfo(userID uint64, tokenExp int64) (*model.UserInfo, error)
+	GetPermissions(userID uint64) ([]model.UserPermission, error)
 }
 
 type userService struct {
@@ -68,44 +68,18 @@ func (s *userService) LoginByPhone(phone, code string) (*model.LoginResponse, er
 	}, nil
 }
 
-func (s *userService) GetUserInfoByToken(token string) (*model.UserInfo, error) {
-	user, claims, err := s.authenticateToken(token)
+func (s *userService) GetUserInfo(userID uint64, tokenExp int64) (*model.UserInfo, error) {
+	user, err := s.repo.GetByID(userID)
 	if err != nil {
 		return nil, err
 	}
 
-	info := toUserInfo(user, claims.Exp)
+	info := toUserInfo(user, tokenExp)
 	return &info, nil
 }
 
-func (s *userService) GetPermissionsByToken(token string) ([]model.UserPermission, error) {
-	_, claims, err := s.authenticateToken(token)
-	if err != nil {
-		return nil, err
-	}
-
-	return s.repo.GetPermissionsByUserID(claims.UserID)
-}
-
-func (s *userService) authenticateToken(token string) (*model.User, *auth.Claims, error) {
-	claims, err := auth.ParseToken(token)
-	if err != nil {
-		return nil, nil, ErrUnauthorized
-	}
-
-	user, err := s.repo.GetByID(claims.UserID)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !isActiveTokenUser(user, claims) {
-		return nil, nil, ErrUnauthorized
-	}
-
-	return user, claims, nil
-}
-
-func isActiveTokenUser(user *model.User, claims *auth.Claims) bool {
-	return user.Status == 1 && user.TokenVersion == claims.TokenVersion
+func (s *userService) GetPermissions(userID uint64) ([]model.UserPermission, error) {
+	return s.repo.GetPermissionsByUserID(userID)
 }
 
 func (s *userService) verifyLoginCode(code string) error {

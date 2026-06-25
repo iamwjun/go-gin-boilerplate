@@ -3,8 +3,8 @@ package v1
 import (
 	"errors"
 	"strconv"
-	"strings"
 
+	"go-gin-boilerplate/internal/middleware"
 	"go-gin-boilerplate/internal/service"
 	"go-gin-boilerplate/pkg/response"
 
@@ -66,18 +66,19 @@ func (h *UserHandler) GetUser(c *gin.Context) {
 }
 
 func (h *UserHandler) GetCurrentUser(c *gin.Context) {
-	token, ok := bearerToken(c)
+	userID, ok := middleware.GetAuthUserID(c)
 	if !ok {
-		response.Unauthorized(c, "缺少或无效的 Authorization Bearer Token")
+		response.Unauthorized(c, "登录已过期或无效")
+		return
+	}
+	tokenExp, ok := middleware.GetAuthTokenExp(c)
+	if !ok {
+		response.Unauthorized(c, "登录已过期或无效")
 		return
 	}
 
-	user, err := h.svc.GetUserInfoByToken(token)
+	user, err := h.svc.GetUserInfo(userID, tokenExp)
 	if err != nil {
-		if errors.Is(err, service.ErrUnauthorized) {
-			response.Unauthorized(c, "登录已过期或无效")
-			return
-		}
 		response.Error(c, 404, err.Error())
 		return
 	}
@@ -86,18 +87,14 @@ func (h *UserHandler) GetCurrentUser(c *gin.Context) {
 }
 
 func (h *UserHandler) GetCurrentUserPermissions(c *gin.Context) {
-	token, ok := bearerToken(c)
+	userID, ok := middleware.GetAuthUserID(c)
 	if !ok {
-		response.Unauthorized(c, "缺少或无效的 Authorization Bearer Token")
+		response.Unauthorized(c, "登录已过期或无效")
 		return
 	}
 
-	permissions, err := h.svc.GetPermissionsByToken(token)
+	permissions, err := h.svc.GetPermissions(userID)
 	if err != nil {
-		if errors.Is(err, service.ErrUnauthorized) {
-			response.Unauthorized(c, "登录已过期或无效")
-			return
-		}
 		response.Error(c, 400, err.Error())
 		return
 	}
@@ -105,17 +102,4 @@ func (h *UserHandler) GetCurrentUserPermissions(c *gin.Context) {
 	response.Success(c, gin.H{
 		"permissions": permissions,
 	})
-}
-
-func bearerToken(c *gin.Context) (string, bool) {
-	value := strings.TrimSpace(c.GetHeader("Authorization"))
-	if value == "" {
-		return "", false
-	}
-
-	parts := strings.Fields(value)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || parts[1] == "" {
-		return "", false
-	}
-	return parts[1], true
 }

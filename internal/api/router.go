@@ -2,7 +2,8 @@ package api
 
 import (
 	"go-gin-boilerplate/config"
-	"go-gin-boilerplate/internal/api/v1"
+	v1 "go-gin-boilerplate/internal/api/v1"
+	"go-gin-boilerplate/internal/middleware"
 	"go-gin-boilerplate/internal/repository"
 	"go-gin-boilerplate/internal/service"
 
@@ -14,11 +15,15 @@ func RegisterRoutes(r *gin.Engine, cfg *config.Config) {
 	userSvc := service.NewUserService(userRepo, cfg.Security.MockSMSCodeEnabled())
 	userHandler := v1.NewUserHandler(userSvc)
 
-	apiV1 := r.Group("/api/v1")
+	publicGroup := r.Group("/api/v1")
 	{
-		apiV1.POST("/login", userHandler.Login)
-		apiV1.GET("/users/:id", userHandler.GetUser)
-		apiV1.GET("/user/info", userHandler.GetCurrentUser)
-		apiV1.GET("/user/permissions", userHandler.GetCurrentUserPermissions)
+		publicGroup.POST("/login", userHandler.Login)
+	}
+
+	protectedGroup := r.Group("/api/v1")
+	protectedGroup.Use(middleware.Auth(userRepo))
+	{
+		protectedGroup.GET("/user/info", userHandler.GetCurrentUser)
+		protectedGroup.GET("/user/permissions", userHandler.GetCurrentUserPermissions)
 	}
 }
