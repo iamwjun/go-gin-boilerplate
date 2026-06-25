@@ -2,6 +2,7 @@ package response
 
 import (
 	"net/http"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -22,6 +23,14 @@ func Success(c *gin.Context, data interface{}) {
 func Error(c *gin.Context, code int, msg string) {
 	c.JSON(http.StatusOK, Response{
 		Code: code,
+		Msg:  msg,
+		Data: nil,
+	})
+}
+
+func Unauthorized(c *gin.Context, msg string) {
+	c.JSON(http.StatusUnauthorized, Response{
+		Code: http.StatusUnauthorized,
 		Msg:  msg,
 		Data: nil,
 	})

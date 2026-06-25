@@ -1,5 +1,1 @@
-database:
-  driver: mysql
-  source: "root:123456@tcp(127.0.0.1:3306)/my_db?charset=utf8mb4&parseTime=True&loc=Local"
-  max_idle_conns: 10
-  max_open_conns: 100
+
