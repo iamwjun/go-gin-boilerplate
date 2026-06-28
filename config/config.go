@@ -8,6 +8,7 @@ import (
 
 type Config struct {
 	Database DatabaseConfig `yaml:"database"`
+	Redis    RedisConfig    `yaml:"redis"`
 	Security SecurityConfig `yaml:"security"`
 }
 
@@ -16,6 +17,12 @@ type DatabaseConfig struct {
 	Source       string `yaml:"source"`
 	MaxIdleConns int    `yaml:"max_idle_conns"`
 	MaxOpenConns int    `yaml:"max_open_conns"`
+}
+
+type RedisConfig struct {
+	Addr     string `yaml:"addr"`
+	Password string `yaml:"password"`
+	DB       int    `yaml:"db"`
 }
 
 type SecurityConfig struct {
@@ -78,6 +85,15 @@ func merge(dst, src *Config) {
 	}
 	if src.Database.MaxOpenConns != 0 {
 		dst.Database.MaxOpenConns = src.Database.MaxOpenConns
+	}
+	if src.Redis.Addr != "" {
+		dst.Redis.Addr = src.Redis.Addr
+	}
+	if src.Redis.Password != "" {
+		dst.Redis.Password = src.Redis.Password
+	}
+	if src.Redis.DB != 0 {
+		dst.Redis.DB = src.Redis.DB
 	}
 	if src.Security.JWTSecret != "" {
 		dst.Security.JWTSecret = src.Security.JWTSecret

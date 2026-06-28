@@ -27,7 +27,7 @@ var (
 
 type Claims struct {
 	UserID       uint64 `json:"user_id"`
-	TokenVersion int    `json:"token_version"`
+	TokenVersion uint64 `json:"token_version"`
 	Exp          int64  `json:"exp"`
 	Iat          int64  `json:"iat"`
 }
@@ -51,7 +51,7 @@ func ValidateSecret() error {
 	return nil
 }
 
-func GenerateToken(userID uint64, tokenVersion int, ttl time.Duration) (string, time.Time, error) {
+func GenerateToken(userID uint64, tokenVersion uint64, ttl time.Duration) (string, time.Time, error) {
 	if err := ValidateSecret(); err != nil {
 		return "", time.Time{}, err
 	}

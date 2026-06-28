@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -27,12 +28,17 @@ type UserService interface {
 
 type userService struct {
 	repo             repository.UserRepository
+	systemInfoRepo   repository.SystemInfoRepository
 	allowMockSMSCode bool
 }
 
 // NewUserService 注入依赖
-func NewUserService(repo repository.UserRepository, allowMockSMSCode bool) UserService {
-	return &userService{repo: repo, allowMockSMSCode: allowMockSMSCode}
+func NewUserService(repo repository.UserRepository, systemInfoRepo repository.SystemInfoRepository, allowMockSMSCode bool) UserService {
+	return &userService{
+		repo:             repo,
+		systemInfoRepo:   systemInfoRepo,
+		allowMockSMSCode: allowMockSMSCode,
+	}
 }
 
 func (s *userService) GetUserByID(id uint64) (*model.User, error) {
@@ -55,7 +61,12 @@ func (s *userService) LoginByPhone(phone, code string) (*model.LoginResponse, er
 		return nil, err
 	}
 
-	token, expiresAt, err := auth.GenerateToken(user.ID, user.TokenVersion, accessTokenTTL)
+	systemInfo, err := s.systemInfoRepo.Get(context.Background())
+	if err != nil {
+		return nil, err
+	}
+
+	token, expiresAt, err := auth.GenerateToken(user.ID, systemInfo.TokenVersion, accessTokenTTL)
 	if err != nil {
 		return nil, err
 	}

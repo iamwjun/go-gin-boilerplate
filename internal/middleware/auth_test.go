@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -19,6 +20,18 @@ import (
 type fakeAuthRepository struct {
 	user *model.User
 	err  error
+}
+
+type fakeSystemInfoRepository struct {
+	info *model.SystemInfo
+	err  error
+}
+
+func (r *fakeSystemInfoRepository) Get(context.Context) (*model.SystemInfo, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	return r.info, nil
 }
 
 func (r *fakeAuthRepository) GetByID(id uint64) (*model.User, error) {
@@ -47,7 +60,10 @@ func TestAuthAllowsValidToken(t *testing.T) {
 	}
 
 	router := gin.New()
-	router.Use(Auth(&fakeAuthRepository{user: &model.User{ID: 12, Status: 1, TokenVersion: 3}}))
+	router.Use(Auth(
+		&fakeAuthRepository{user: &model.User{ID: 12, Status: 1}},
+		&fakeSystemInfoRepository{info: &model.SystemInfo{ID: 1, TokenVersion: 3}},
+	))
 	router.GET("/protected", func(c *gin.Context) {
 		userID, ok := GetAuthUserID(c)
 		if !ok {
@@ -84,7 +100,10 @@ func TestAuthRejectsMissingBearerToken(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	router := gin.New()
-	router.Use(Auth(&fakeAuthRepository{user: &model.User{ID: 12, Status: 1, TokenVersion: 3}}))
+	router.Use(Auth(
+		&fakeAuthRepository{user: &model.User{ID: 12, Status: 1}},
+		&fakeSystemInfoRepository{info: &model.SystemInfo{ID: 1, TokenVersion: 3}},
+	))
 	router.GET("/protected", func(c *gin.Context) {
 		t.Fatal("handler should not be called")
 	})
@@ -101,11 +120,12 @@ func TestAuthRejectsInactiveUserOrStaleToken(t *testing.T) {
 	t.Cleanup(func() { auth.SetSecret("") })
 
 	tests := []struct {
-		name string
-		user *model.User
+		name         string
+		user         *model.User
+		tokenVersion uint64
 	}{
-		{name: "inactive user", user: &model.User{ID: 12, Status: 0, TokenVersion: 3}},
-		{name: "stale token", user: &model.User{ID: 12, Status: 1, TokenVersion: 4}},
+		{name: "inactive user", user: &model.User{ID: 12, Status: 0}, tokenVersion: 3},
+		{name: "stale token", user: &model.User{ID: 12, Status: 1}, tokenVersion: 4},
 	}
 
 	for _, tt := range tests {
@@ -116,7 +136,10 @@ func TestAuthRejectsInactiveUserOrStaleToken(t *testing.T) {
 			}
 
 			router := gin.New()
-			router.Use(Auth(&fakeAuthRepository{user: tt.user}))
+			router.Use(Auth(
+				&fakeAuthRepository{user: tt.user},
+				&fakeSystemInfoRepository{info: &model.SystemInfo{ID: 1, TokenVersion: tt.tokenVersion}},
+			))
 			router.GET("/protected", func(c *gin.Context) {
 				t.Fatal("handler should not be called")
 			})
@@ -154,7 +177,10 @@ func TestAuthMapsRepositoryErrors(t *testing.T) {
 			}
 
 			router := gin.New()
-			router.Use(Auth(&fakeAuthRepository{err: tt.repoErr}))
+			router.Use(Auth(
+				&fakeAuthRepository{err: tt.repoErr},
+				&fakeSystemInfoRepository{info: &model.SystemInfo{ID: 1, TokenVersion: 3}},
+			))
 			router.GET("/protected", func(c *gin.Context) {
 				t.Fatal("handler should not be called")
 			})
@@ -173,6 +199,33 @@ func TestAuthMapsRepositoryErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAuthMapsSystemInfoRepositoryError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	auth.SetSecret("0123456789abcdef0123456789abcdef")
+	t.Cleanup(func() { auth.SetSecret("") })
+
+	token, _, err := auth.GenerateToken(12, 3, time.Hour)
+	if err != nil {
+		t.Fatalf("GenerateToken() error = %v", err)
+	}
+
+	router := gin.New()
+	router.Use(Auth(
+		&fakeAuthRepository{user: &model.User{ID: 12, Status: 1}},
+		&fakeSystemInfoRepository{err: errors.New("system info unavailable")},
+	))
+	router.GET("/protected", func(c *gin.Context) {
+		t.Fatal("handler should not be called")
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	assertResponse(t, w, http.StatusInternalServerError, http.StatusInternalServerError, "system info unavailable")
 }
 
 func assertResponse(t *testing.T, w *httptest.ResponseRecorder, wantStatus, wantCode int, wantMsg string) {

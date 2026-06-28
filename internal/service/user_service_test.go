@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -18,6 +19,18 @@ type fakeUserRepository struct {
 	errPerms    error
 	gotPhone    string
 	gotUserID   uint64
+}
+
+type fakeServiceSystemInfoRepository struct {
+	info *model.SystemInfo
+	err  error
+}
+
+func (r *fakeServiceSystemInfoRepository) Get(context.Context) (*model.SystemInfo, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	return r.info, nil
 }
 
 func (r *fakeUserRepository) GetByID(id uint64) (*model.User, error) {
@@ -50,15 +63,17 @@ func TestUserServiceLoginByPhoneGeneratesToken(t *testing.T) {
 
 	repo := &fakeUserRepository{
 		userByPhone: &model.User{
-			ID:           12,
-			Username:     "alice",
-			Phone:        "13800138000",
-			Status:       1,
-			TokenVersion: 3,
-			CreatedAt:    time.Unix(100, 0),
+			ID:        12,
+			Username:  "alice",
+			Phone:     "13800138000",
+			Status:    1,
+			CreatedAt: time.Unix(100, 0),
 		},
 	}
-	svc := NewUserService(repo, true)
+	systemInfoRepo := &fakeServiceSystemInfoRepository{
+		info: &model.SystemInfo{ID: 1, TokenVersion: 3},
+	}
+	svc := NewUserService(repo, systemInfoRepo, true)
 
 	result, err := svc.LoginByPhone(" 13800138000 ", " 336699 ")
 	if err != nil {
@@ -99,7 +114,7 @@ func TestUserServiceLoginByPhoneValidatesCode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeUserRepository{}
-			svc := NewUserService(repo, tt.allowMockCode)
+			svc := NewUserService(repo, &fakeServiceSystemInfoRepository{}, tt.allowMockCode)
 
 			_, err := svc.LoginByPhone(tt.phone, tt.code)
 			if !errors.Is(err, tt.wantErr) {
@@ -125,7 +140,7 @@ func TestUserServiceGetUserInfoMapsTokenExpiration(t *testing.T) {
 			CreatedAt: time.Unix(100, 0),
 		},
 	}
-	svc := NewUserService(repo, true)
+	svc := NewUserService(repo, &fakeServiceSystemInfoRepository{}, true)
 
 	info, err := svc.GetUserInfo(7, 200)
 	if err != nil {
@@ -143,7 +158,7 @@ func TestUserServiceGetPermissionsDelegatesToRepository(t *testing.T) {
 	repo := &fakeUserRepository{
 		permissions: []model.UserPermission{{ID: 1, Code: "user:view"}},
 	}
-	svc := NewUserService(repo, true)
+	svc := NewUserService(repo, &fakeServiceSystemInfoRepository{}, true)
 
 	permissions, err := svc.GetPermissions(9)
 	if err != nil {

@@ -18,7 +18,7 @@ const (
 	AuthTokenExpKey = "auth_token_exp"
 )
 
-func Auth(repo repository.UserRepository) gin.HandlerFunc {
+func Auth(userRepo repository.UserRepository, systemInfoRepo repository.SystemInfoRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, ok := bearerToken(c)
 		if !ok {
@@ -32,7 +32,7 @@ func Auth(repo repository.UserRepository) gin.HandlerFunc {
 			return
 		}
 
-		user, err := repo.GetByID(claims.UserID)
+		user, err := userRepo.GetByID(claims.UserID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				abortUnauthorized(c, "登录已过期或无效")
@@ -45,7 +45,21 @@ func Auth(repo repository.UserRepository) gin.HandlerFunc {
 			})
 			return
 		}
-		if user.Status != 1 || user.TokenVersion != claims.TokenVersion {
+		if user.Status != 1 {
+			abortUnauthorized(c, "登录已过期或无效")
+			return
+		}
+
+		systemInfo, err := systemInfoRepo.Get(c.Request.Context())
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, response.Response{
+				Code: http.StatusInternalServerError,
+				Msg:  err.Error(),
+				Data: nil,
+			})
+			return
+		}
+		if systemInfo.TokenVersion != claims.TokenVersion {
 			abortUnauthorized(c, "登录已过期或无效")
 			return
 		}

@@ -22,6 +22,7 @@ func main() {
 		log.Fatalf("invalid JWT configuration: %v", err)
 	}
 	database.InitMySQL(cfg.Database.Source, cfg.Database.MaxIdleConns, cfg.Database.MaxOpenConns)
+	database.InitRedis(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB)
 
 	r := gin.Default()
 	r.Use(middleware.SecureHeaders())
