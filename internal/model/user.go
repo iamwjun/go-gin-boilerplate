@@ -51,3 +51,11 @@ type UserPermission struct {
 	Icon       string `json:"icon"`
 	Sort       int    `json:"sort"`
 }
+
+type UserAPIPermission struct {
+	UserID       uint64 `json:"user_id" gorm:"column:user_id"`
+	RoleID       uint64 `json:"role_id" gorm:"column:role_id"`
+	PermissionID uint64 `json:"permission_id" gorm:"column:permission_id"`
+	HTTPMethod   string `json:"http_method" gorm:"column:http_method"`
+	Path         string `json:"path" gorm:"column:path"`
+}

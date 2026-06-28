@@ -25,6 +25,10 @@ type fakeAuthRepository struct {
 	gotPermissionUser uint64
 	gotMethod         string
 	gotPath           string
+	apiPermissions    []model.UserAPIPermission
+	listErr           error
+	listCalls         int
+	hasCalls          int
 }
 
 type fakeSystemInfoRepository struct {
@@ -77,10 +81,19 @@ func (r *fakeAuthRepository) GetPermissionsByUserID(userID uint64) ([]model.User
 }
 
 func (r *fakeAuthRepository) HasAPIPermission(_ context.Context, userID uint64, method, path string) (bool, error) {
+	r.hasCalls++
 	r.gotPermissionUser = userID
 	r.gotMethod = method
 	r.gotPath = path
 	return r.permissionAllowed, r.permissionErr
+}
+
+func (r *fakeAuthRepository) ListUserAPIPermissions(context.Context) ([]model.UserAPIPermission, error) {
+	r.listCalls++
+	if r.listErr != nil {
+		return nil, r.listErr
+	}
+	return r.apiPermissions, nil
 }
 
 func TestAuthAllowsValidToken(t *testing.T) {

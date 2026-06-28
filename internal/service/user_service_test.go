@@ -68,6 +68,10 @@ func (r *fakeUserRepository) HasAPIPermission(context.Context, uint64, string, s
 	return false, errors.New("not implemented")
 }
 
+func (r *fakeUserRepository) ListUserAPIPermissions(context.Context) ([]model.UserAPIPermission, error) {
+	return nil, errors.New("not implemented")
+}
+
 func TestUserServiceLoginByPhoneGeneratesToken(t *testing.T) {
 	auth.SetSecret("0123456789abcdef0123456789abcdef")
 	t.Cleanup(func() { auth.SetSecret("") })

@@ -22,6 +22,7 @@ type UserRepository interface {
 	GetByPhone(phone string) (*model.User, error)
 	GetPermissionsByUserID(userID uint64) ([]model.UserPermission, error)
 	HasAPIPermission(ctx context.Context, userID uint64, method, path string) (bool, error)
+	ListUserAPIPermissions(ctx context.Context) ([]model.UserAPIPermission, error)
 }
 
 func NewUserRepository() UserRepository {
@@ -105,4 +106,25 @@ func (r *userRepo) HasAPIPermission(ctx context.Context, userID uint64, method, 
 		return false, result.Error
 	}
 	return result.RowsAffected > 0, nil
+}
+
+func (r *userRepo) ListUserAPIPermissions(ctx context.Context) ([]model.UserAPIPermission, error) {
+	if r.db == nil {
+		return nil, ErrDatabaseNotInitialized
+	}
+
+	var permissions []model.UserAPIPermission
+	err := r.db.WithContext(ctx).
+		Table("sys_permission AS p").
+		Select("DISTINCT ur.user_id, r.id AS role_id, p.id AS permission_id, p.http_method, p.path").
+		Joins("JOIN sys_role_permission rp ON rp.permission_id = p.id").
+		Joins("JOIN sys_role r ON r.id = rp.role_id AND r.status = ?", 1).
+		Joins("JOIN sys_user_role ur ON ur.role_id = r.id").
+		Where("p.type = ? AND p.status = ?", 4, 1).
+		Order("ur.user_id ASC, p.id ASC").
+		Scan(&permissions).Error
+	if err != nil {
+		return nil, err
+	}
+	return permissions, nil
 }

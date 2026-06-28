@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	AuthUserIDKey   = "auth_user_id"
-	AuthTokenKey    = "auth_token"
-	AuthTokenExpKey = "auth_token_exp"
+	AuthUserIDKey                = "auth_user_id"
+	AuthTokenKey                 = "auth_token"
+	AuthTokenExpKey              = "auth_token_exp"
+	AuthRolePermissionVersionKey = "auth_role_permission_version"
 )
 
 func Auth(
@@ -82,6 +83,7 @@ func Auth(
 		c.Set(AuthUserIDKey, claims.UserID)
 		c.Set(AuthTokenKey, token)
 		c.Set(AuthTokenExpKey, claims.Exp)
+		c.Set(AuthRolePermissionVersionKey, systemInfo.RolePermissionVersion)
 		c.Next()
 	}
 }
@@ -111,6 +113,15 @@ func GetAuthTokenExp(c *gin.Context) (int64, bool) {
 	}
 	tokenExp, ok := value.(int64)
 	return tokenExp, ok
+}
+
+func GetAuthRolePermissionVersion(c *gin.Context) (uint64, bool) {
+	value, exists := c.Get(AuthRolePermissionVersionKey)
+	if !exists {
+		return 0, false
+	}
+	version, ok := value.(uint64)
+	return version, ok
 }
 
 func bearerToken(c *gin.Context) (string, bool) {
