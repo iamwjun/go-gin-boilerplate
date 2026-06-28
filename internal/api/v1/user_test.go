@@ -2,6 +2,7 @@ package v1
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -30,6 +31,22 @@ type fakeUserService struct {
 	gotCode        string
 	gotUserID      uint64
 	gotTokenExp    int64
+}
+
+type fakeTokenBlacklistRepository struct {
+	gotToken     string
+	gotExpiresAt time.Time
+	err          error
+}
+
+func (r *fakeTokenBlacklistRepository) Revoke(_ context.Context, token string, expiresAt time.Time) error {
+	r.gotToken = token
+	r.gotExpiresAt = expiresAt
+	return r.err
+}
+
+func (r *fakeTokenBlacklistRepository) IsRevoked(context.Context, string) (bool, error) {
+	return false, nil
 }
 
 func (s *fakeUserService) GetUserByID(id uint64) (*model.User, error) {
@@ -77,7 +94,7 @@ func TestUserHandlerLogin(t *testing.T) {
 		},
 	}
 	router := gin.New()
-	router.POST("/login", NewUserHandler(svc).Login)
+	router.POST("/login", NewUserHandler(svc, nil).Login)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/login", bytes.NewBufferString(`{"phone":"13800138000","code":"336699"}`))
@@ -109,7 +126,7 @@ func TestUserHandlerLoginValidationAndErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := &fakeUserService{errLogin: tt.err}
 			router := gin.New()
-			router.POST("/login", NewUserHandler(svc).Login)
+			router.POST("/login", NewUserHandler(svc, nil).Login)
 
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, "/login", bytes.NewBufferString(tt.body))
@@ -121,11 +138,84 @@ func TestUserHandlerLoginValidationAndErrors(t *testing.T) {
 	}
 }
 
+func TestUserHandlerLogoutRevokesTokenUntilItsExpiration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tokenBlacklistRepo := &fakeTokenBlacklistRepository{}
+	handler := NewUserHandler(&fakeUserService{}, tokenBlacklistRepo)
+	expiresAt := time.Now().Add(time.Hour).Unix()
+
+	router := gin.New()
+	router.POST("/logout", func(c *gin.Context) {
+		c.Set(middleware.AuthTokenKey, "access-token")
+		c.Set(middleware.AuthTokenExpKey, expiresAt)
+		handler.Logout(c)
+	})
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/logout", nil))
+
+	assertAPIResponse(t, w, http.StatusOK, http.StatusOK, "success")
+	if tokenBlacklistRepo.gotToken != "access-token" {
+		t.Fatalf("revoked token = %q, want access-token", tokenBlacklistRepo.gotToken)
+	}
+	if tokenBlacklistRepo.gotExpiresAt.Unix() != expiresAt {
+		t.Fatalf("revoked expiration = %d, want %d", tokenBlacklistRepo.gotExpiresAt.Unix(), expiresAt)
+	}
+}
+
+func TestUserHandlerLogoutHandlesMissingContextAndRedisFailure(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	tests := []struct {
+		name     string
+		setup    func(*gin.Context)
+		repo     *fakeTokenBlacklistRepository
+		wantHTTP int
+		wantCode int
+		wantMsg  string
+	}{
+		{
+			name:     "missing auth context",
+			setup:    func(*gin.Context) {},
+			repo:     &fakeTokenBlacklistRepository{},
+			wantHTTP: http.StatusUnauthorized,
+			wantCode: http.StatusUnauthorized,
+			wantMsg:  "登录已过期或无效",
+		},
+		{
+			name: "redis failure",
+			setup: func(c *gin.Context) {
+				c.Set(middleware.AuthTokenKey, "access-token")
+				c.Set(middleware.AuthTokenExpKey, time.Now().Add(time.Hour).Unix())
+			},
+			repo:     &fakeTokenBlacklistRepository{err: errors.New("redis unavailable")},
+			wantHTTP: http.StatusOK,
+			wantCode: http.StatusInternalServerError,
+			wantMsg:  "退出失败，请稍后重试",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			router := gin.New()
+			router.POST("/logout", func(c *gin.Context) {
+				tt.setup(c)
+				NewUserHandler(&fakeUserService{}, tt.repo).Logout(c)
+			})
+
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/logout", nil))
+
+			assertAPIResponse(t, w, tt.wantHTTP, tt.wantCode, tt.wantMsg)
+		})
+	}
+}
+
 func TestUserHandlerGetUser(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	svc := &fakeUserService{user: &model.User{ID: 3, Username: "alice"}}
 	router := gin.New()
-	router.GET("/users/:id", NewUserHandler(svc).GetUser)
+	router.GET("/users/:id", NewUserHandler(svc, nil).GetUser)
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/users/3", nil))
@@ -139,7 +229,7 @@ func TestUserHandlerGetUser(t *testing.T) {
 func TestUserHandlerGetUserRejectsInvalidID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	router.GET("/users/:id", NewUserHandler(&fakeUserService{}).GetUser)
+	router.GET("/users/:id", NewUserHandler(&fakeUserService{}, nil).GetUser)
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/users/bad", nil))
@@ -154,7 +244,7 @@ func TestUserHandlerGetCurrentUser(t *testing.T) {
 	router.GET("/user/info", func(c *gin.Context) {
 		c.Set(middleware.AuthUserIDKey, uint64(8))
 		c.Set(middleware.AuthTokenExpKey, int64(200))
-		NewUserHandler(svc).GetCurrentUser(c)
+		NewUserHandler(svc, nil).GetCurrentUser(c)
 	})
 
 	w := httptest.NewRecorder()
@@ -169,7 +259,7 @@ func TestUserHandlerGetCurrentUser(t *testing.T) {
 func TestUserHandlerGetCurrentUserRequiresAuthContext(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	router.GET("/user/info", NewUserHandler(&fakeUserService{}).GetCurrentUser)
+	router.GET("/user/info", NewUserHandler(&fakeUserService{}, nil).GetCurrentUser)
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/user/info", nil))
@@ -183,7 +273,7 @@ func TestUserHandlerGetCurrentUserPermissions(t *testing.T) {
 	router := gin.New()
 	router.GET("/user/permissions", func(c *gin.Context) {
 		c.Set(middleware.AuthUserIDKey, uint64(8))
-		NewUserHandler(svc).GetCurrentUserPermissions(c)
+		NewUserHandler(svc, nil).GetCurrentUserPermissions(c)
 	})
 
 	w := httptest.NewRecorder()

@@ -3,8 +3,10 @@ package v1
 import (
 	"errors"
 	"strconv"
+	"time"
 
 	"go-gin-boilerplate/internal/middleware"
+	"go-gin-boilerplate/internal/repository"
 	"go-gin-boilerplate/internal/service"
 	"go-gin-boilerplate/pkg/response"
 
@@ -12,11 +14,15 @@ import (
 )
 
 type UserHandler struct {
-	svc service.UserService
+	svc                service.UserService
+	tokenBlacklistRepo repository.TokenBlacklistRepository
 }
 
-func NewUserHandler(svc service.UserService) *UserHandler {
-	return &UserHandler{svc: svc}
+func NewUserHandler(svc service.UserService, tokenBlacklistRepo repository.TokenBlacklistRepository) *UserHandler {
+	return &UserHandler{
+		svc:                svc,
+		tokenBlacklistRepo: tokenBlacklistRepo,
+	}
 }
 
 type loginRequest struct {
@@ -46,6 +52,30 @@ func (h *UserHandler) Login(c *gin.Context) {
 	}
 
 	response.Success(c, result)
+}
+
+func (h *UserHandler) Logout(c *gin.Context) {
+	token, ok := middleware.GetAuthToken(c)
+	if !ok {
+		response.Unauthorized(c, "登录已过期或无效")
+		return
+	}
+	tokenExp, ok := middleware.GetAuthTokenExp(c)
+	if !ok {
+		response.Unauthorized(c, "登录已过期或无效")
+		return
+	}
+	if h.tokenBlacklistRepo == nil {
+		response.Error(c, 500, "退出服务未配置")
+		return
+	}
+
+	if err := h.tokenBlacklistRepo.Revoke(c.Request.Context(), token, time.Unix(tokenExp, 0)); err != nil {
+		response.Error(c, 500, "退出失败，请稍后重试")
+		return
+	}
+
+	response.Success(c, nil)
 }
 
 func (h *UserHandler) GetUser(c *gin.Context) {

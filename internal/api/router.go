@@ -13,8 +13,9 @@ import (
 func RegisterRoutes(r *gin.Engine, cfg *config.Config) {
 	userRepo := repository.NewUserRepository()
 	systemInfoRepo := repository.NewSystemInfoRepository()
+	tokenBlacklistRepo := repository.NewTokenBlacklistRepository()
 	userSvc := service.NewUserService(userRepo, systemInfoRepo, cfg.Security.MockSMSCodeEnabled())
-	userHandler := v1.NewUserHandler(userSvc)
+	userHandler := v1.NewUserHandler(userSvc, tokenBlacklistRepo)
 
 	publicGroup := r.Group("/api/v1")
 	{
@@ -22,8 +23,9 @@ func RegisterRoutes(r *gin.Engine, cfg *config.Config) {
 	}
 
 	protectedGroup := r.Group("/api/v1")
-	protectedGroup.Use(middleware.Auth(userRepo, systemInfoRepo))
+	protectedGroup.Use(middleware.Auth(userRepo, systemInfoRepo, tokenBlacklistRepo))
 	{
+		protectedGroup.POST("/logout", userHandler.Logout)
 		protectedGroup.GET("/user/info", userHandler.GetCurrentUser)
 		protectedGroup.GET("/user/permissions", userHandler.GetCurrentUserPermissions)
 	}

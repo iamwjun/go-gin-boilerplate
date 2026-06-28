@@ -15,10 +15,15 @@ import (
 
 const (
 	AuthUserIDKey   = "auth_user_id"
+	AuthTokenKey    = "auth_token"
 	AuthTokenExpKey = "auth_token_exp"
 )
 
-func Auth(userRepo repository.UserRepository, systemInfoRepo repository.SystemInfoRepository) gin.HandlerFunc {
+func Auth(
+	userRepo repository.UserRepository,
+	systemInfoRepo repository.SystemInfoRepository,
+	tokenBlacklistRepo repository.TokenBlacklistRepository,
+) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, ok := bearerToken(c)
 		if !ok {
@@ -29,6 +34,16 @@ func Auth(userRepo repository.UserRepository, systemInfoRepo repository.SystemIn
 		claims, err := auth.ParseToken(token)
 		if err != nil {
 			abortUnauthorized(c, "登录已过期或无效")
+			return
+		}
+
+		revoked, err := tokenBlacklistRepo.IsRevoked(c.Request.Context(), token)
+		if err != nil {
+			abortInternalServerError(c, err)
+			return
+		}
+		if revoked {
+			abortUnauthorized(c, "登录已退出")
 			return
 		}
 
@@ -65,6 +80,7 @@ func Auth(userRepo repository.UserRepository, systemInfoRepo repository.SystemIn
 		}
 
 		c.Set(AuthUserIDKey, claims.UserID)
+		c.Set(AuthTokenKey, token)
 		c.Set(AuthTokenExpKey, claims.Exp)
 		c.Next()
 	}
@@ -77,6 +93,15 @@ func GetAuthUserID(c *gin.Context) (uint64, bool) {
 	}
 	userID, ok := value.(uint64)
 	return userID, ok
+}
+
+func GetAuthToken(c *gin.Context) (string, bool) {
+	value, exists := c.Get(AuthTokenKey)
+	if !exists {
+		return "", false
+	}
+	token, ok := value.(string)
+	return token, ok
 }
 
 func GetAuthTokenExp(c *gin.Context) (int64, bool) {
@@ -105,6 +130,14 @@ func abortUnauthorized(c *gin.Context, msg string) {
 	c.AbortWithStatusJSON(http.StatusUnauthorized, response.Response{
 		Code: http.StatusUnauthorized,
 		Msg:  msg,
+		Data: nil,
+	})
+}
+
+func abortInternalServerError(c *gin.Context, err error) {
+	c.AbortWithStatusJSON(http.StatusInternalServerError, response.Response{
+		Code: http.StatusInternalServerError,
+		Msg:  err.Error(),
 		Data: nil,
 	})
 }
