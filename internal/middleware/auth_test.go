@@ -18,8 +18,13 @@ import (
 )
 
 type fakeAuthRepository struct {
-	user *model.User
-	err  error
+	user              *model.User
+	err               error
+	permissionAllowed bool
+	permissionErr     error
+	gotPermissionUser uint64
+	gotMethod         string
+	gotPath           string
 }
 
 type fakeSystemInfoRepository struct {
@@ -49,6 +54,13 @@ func (r *fakeSystemInfoRepository) Get(context.Context) (*model.SystemInfo, erro
 	return r.info, nil
 }
 
+func (r *fakeSystemInfoRepository) Update(
+	context.Context,
+	model.SystemInfoUpdate,
+) (*model.SystemInfo, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (r *fakeAuthRepository) GetByID(id uint64) (*model.User, error) {
 	if r.err != nil {
 		return nil, r.err
@@ -62,6 +74,13 @@ func (r *fakeAuthRepository) GetByPhone(phone string) (*model.User, error) {
 
 func (r *fakeAuthRepository) GetPermissionsByUserID(userID uint64) ([]model.UserPermission, error) {
 	return nil, errors.New("not implemented")
+}
+
+func (r *fakeAuthRepository) HasAPIPermission(_ context.Context, userID uint64, method, path string) (bool, error) {
+	r.gotPermissionUser = userID
+	r.gotMethod = method
+	r.gotPath = path
+	return r.permissionAllowed, r.permissionErr
 }
 
 func TestAuthAllowsValidToken(t *testing.T) {

@@ -1,7 +1,9 @@
 package repository
 
 import (
+	"context"
 	"errors"
+	"strings"
 
 	"go-gin-boilerplate/internal/model"
 	"go-gin-boilerplate/pkg/database"
@@ -19,6 +21,7 @@ type UserRepository interface {
 	GetByID(id uint64) (*model.User, error)
 	GetByPhone(phone string) (*model.User, error)
 	GetPermissionsByUserID(userID uint64) ([]model.UserPermission, error)
+	HasAPIPermission(ctx context.Context, userID uint64, method, path string) (bool, error)
 }
 
 func NewUserRepository() UserRepository {
@@ -72,4 +75,34 @@ func (r *userRepo) GetPermissionsByUserID(userID uint64) ([]model.UserPermission
 		return nil, err
 	}
 	return permissions, nil
+}
+
+func (r *userRepo) HasAPIPermission(ctx context.Context, userID uint64, method, path string) (bool, error) {
+	if r.db == nil {
+		return false, ErrDatabaseNotInitialized
+	}
+
+	var permission struct {
+		ID uint64
+	}
+	result := r.db.WithContext(ctx).
+		Table("sys_permission AS p").
+		Select("p.id").
+		Joins("JOIN sys_role_permission rp ON rp.permission_id = p.id").
+		Joins("JOIN sys_role r ON r.id = rp.role_id AND r.status = ?", 1).
+		Joins("JOIN sys_user_role ur ON ur.role_id = r.id").
+		Where(
+			"ur.user_id = ? AND p.type = ? AND p.status = ? AND p.http_method = ? AND p.path = ?",
+			userID,
+			4,
+			1,
+			strings.ToUpper(strings.TrimSpace(method)),
+			strings.TrimSpace(path),
+		).
+		Limit(1).
+		Scan(&permission)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected > 0, nil
 }

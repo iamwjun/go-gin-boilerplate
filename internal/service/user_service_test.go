@@ -33,6 +33,13 @@ func (r *fakeServiceSystemInfoRepository) Get(context.Context) (*model.SystemInf
 	return r.info, nil
 }
 
+func (r *fakeServiceSystemInfoRepository) Update(
+	context.Context,
+	model.SystemInfoUpdate,
+) (*model.SystemInfo, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (r *fakeUserRepository) GetByID(id uint64) (*model.User, error) {
 	r.gotUserID = id
 	if r.errByID != nil {
@@ -55,6 +62,10 @@ func (r *fakeUserRepository) GetPermissionsByUserID(userID uint64) ([]model.User
 		return nil, r.errPerms
 	}
 	return r.permissions, nil
+}
+
+func (r *fakeUserRepository) HasAPIPermission(context.Context, uint64, string, string) (bool, error) {
+	return false, errors.New("not implemented")
 }
 
 func TestUserServiceLoginByPhoneGeneratesToken(t *testing.T) {
